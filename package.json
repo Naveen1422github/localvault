@@ -1,0 +1,44 @@
+{
+  "name": "localvault",
+  "version": "0.1.0",
+  "description": "Local single-user encrypted secrets vault with CLI, MCP server and local UI",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Naveen1422github/localvault.git"
+  },
+  "homepage": "https://github.com/Naveen1422github/localvault#readme",
+  "bugs": {
+    "url": "https://github.com/Naveen1422github/localvault/issues"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "localvault": "dist/cli.js",
+    "lv": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-ui.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/keyring": "^2.1.2",
+    "commander": "^12.1.0",
+    "zod": "^4.6.7"
+  }
+}

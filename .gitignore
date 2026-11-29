@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.superpowers/
+*.tgz
+
+# internal design notes (kept local)
+docs/
