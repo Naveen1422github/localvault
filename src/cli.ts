@@ -18,6 +18,7 @@ import { startMcp } from './mcp.js';
 import { hasPassphraseSlot, initVault, recoverVault, vaultExists } from './store.js';
 import { notifyPending } from './ui/notify.js';
 import { startUi } from './ui/server.js';
+import { VERSION } from './version.js';
 import { CLAUDE_DENY_RULES, applyClaude, claudeMcpCommand, defaultClaudeSettingsPath, realRunner } from './setup/claude.js';
 
 export function detectActor(): Actor {
@@ -142,7 +143,7 @@ interface Proj { project: string }
 export function buildProgram(overrides: Partial<CliDeps> = {}): Command {
   deps = { context: defaultContext, actor: detectActor, promptHidden, confirm: promptConfirm, ...overrides };
   const program = new Command();
-  program.name('lv').description('localvault: a local encrypted secrets vault').exitOverride().showHelpAfterError();
+  program.name('lv').description('localvault: a local encrypted secrets vault').version(VERSION).exitOverride().showHelpAfterError();
 
   const pOpt = <C extends Command>(c: C): C => c.requiredOption('-p, --project <project>', 'project name') as C;
   const peOpt = <C extends Command>(c: C): C =>

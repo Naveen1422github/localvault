@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, utimesSync, mkdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryStore } from '../src/keystore.js';
 import type { VaultContext } from '../src/paths.js';
 import { initVault, withVault, recoverVault, newRecoverySlot, vaultPath } from '../src/store.js';
 import { emptyVault } from '../src/model.js';
+import { seal } from '../src/crypto.js';
 
 let home: string;
 let ctx: VaultContext;
@@ -89,6 +90,61 @@ describe('store', () => {
     const bad = { home, keystore: { get: async () => null, set: async () => { throw new Error('no keychain'); } } };
     await expect(initVault(bad)).rejects.toThrow('no keychain');
     expect(existsSync(vaultPath(bad))).toBe(false);
+  });
+
+  describe('format check', () => {
+    type File = Record<string, any>;
+    const json = (edit: (f: File) => void) => (f: File) => { edit(f); return JSON.stringify(f); };
+    const inner = (plain: string) => async (f: File) =>
+      JSON.stringify({ ...f, data: seal((await ctx.keystore.get())!, Buffer.from(plain)) });
+
+    const cases: [string, 'newer_format' | 'bad_file', (f: File) => string | Promise<string>][] = [
+      ['newer outer version', 'newer_format', json((f) => { f.version = 2; })],
+      ['newer outer version with a new shape', 'newer_format', json((f) => { f.version = 2; delete f.slots; delete f.data; })],
+      ['newer inner version', 'newer_format', inner('{"version":2,"projects":{}}')],
+      ['non-integer version', 'bad_file', json((f) => { f.version = 1.5; })],
+      ['missing inner version', 'bad_file', inner('{"projects":{}}')],
+      ['inner garbage', 'bad_file', inner('SUPERSECRET123')],
+      ['wrong format', 'bad_file', json((f) => { f.format = 'other'; })],
+      ['missing recovery slot', 'bad_file', json((f) => { delete f.slots.recovery; })],
+      ['missing data', 'bad_file', json((f) => { delete f.data; })],
+      ['non-object', 'bad_file', () => 'null'],
+      ['garbage JSON', 'bad_file', () => 'SUPERSECRET123'],
+    ];
+
+    it.each(cases)('%s is refused and left unchanged', async (_name, code, make) => {
+      const { recoveryCode } = await initVault(ctx);
+      const text = await make(JSON.parse(readFileSync(vaultPath(ctx), 'utf8')));
+      writeFileSync(vaultPath(ctx), text);
+      const keystore = memoryStore();
+      const ops = [
+        () => withVault(ctx, (d) => d),
+        () => addProject(ctx, 'p'),
+        () => recoverVault({ home, keystore }, recoveryCode),
+        () => newRecoverySlot(ctx),
+      ];
+      for (const op of ops) {
+        const err = await op().then(() => null, (e: unknown) => e);
+        expect(err).toMatchObject({ code });
+        expect((err as Error).message).not.toContain('SUPERSECRET');
+        expect(readFileSync(vaultPath(ctx), 'utf8')).toBe(text);
+      }
+      expect(await keystore.get()).toBeNull();
+    });
+
+    it('filesystem errors pass through', async () => {
+      mkdirSync(vaultPath(ctx));
+      await expect(withVault(ctx, (d) => d)).rejects.toMatchObject({ code: 'EISDIR' });
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('vault file is owner-only, even over a leftover tmp', async () => {
+    writeFileSync(vaultPath(ctx) + '.tmp', '', { mode: 0o644 });
+    await initVault(ctx);
+    expect(statSync(vaultPath(ctx)).mode & 0o777).toBe(0o600);
+    writeFileSync(vaultPath(ctx) + '.tmp', '', { mode: 0o644 });
+    await addProject(ctx, 'p');
+    expect(statSync(vaultPath(ctx)).mode & 0o777).toBe(0o600);
   });
 
   describe('locking', () => {

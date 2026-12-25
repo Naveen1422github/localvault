@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryStore } from '../src/keystore.js';
@@ -52,6 +52,15 @@ describe('lv cli', { timeout: 20000 }, () => {
     expect(r.out).toContain('SECRET_KEY = <hidden>');
     expect(r.out).toContain('PLAIN = visible-value');
     expect(r.out).not.toContain('topsecret-value-1');
+  });
+
+  it('--version prints the package version and exits 0', () => {
+    const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+    expect(lv('--version')).toMatchObject({ code: 0, out: version + '\n' });
+  });
+
+  runIt('--version after -- goes to the child command', () => {
+    expect(lv('run', '-p', 'app', '-e', 'dev', '--', 'node', '--version').out.trim()).toBe(process.version);
   });
 
   it('ls marks pending and inherited rows', async () => {

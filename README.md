@@ -1,12 +1,12 @@
 # localvault
 
-A local, encrypted secrets vault where your AI coding agent can **use** secrets but has **no way to view** the hidden ones.
+A local, encrypted secrets vault where your AI coding agent can **use** secrets but is **never shown** the hidden ones.
 
 The agent lists entries by name, runs commands with them injected as environment variables, and sees output with hidden values masked. You get one simple local screen to view and manage everything. No account, no cloud, nothing leaves your machine.
 
 ## Quickstart (60 seconds)
 
-Requires Node.js 22 or newer.
+Requires Node.js 22 or newer. On Linux, a Secret Service (GNOME Keyring or KWallet) must be running; headless servers and containers without one are not supported. localvault is used daily on Windows; macOS and Linux are covered by CI.
 
 ```sh
 npm i -g localvault          # gives you `localvault` and `lv`
@@ -75,6 +75,7 @@ Most commands take `-p <project>` and `-e <env>`.
 | `lv ui [--no-open]` | Open the local web UI |
 | `lv mcp` | Run the MCP server on stdio |
 | `lv setup claude [--apply]` | Claude Code MCP entry + deny rules |
+| `lv --version` | Print the installed version |
 
 "Owner only" means a real terminal (stdin and stdout are TTYs). Anything else is treated as an agent.
 
@@ -101,6 +102,8 @@ This is the same promise as tools like 1Password's `op run`. If you need to defe
 - Single user, single machine. No sync, sharing, audit log, rotation or version history.
 - Windows: `run` needs Git for Windows installed (auto-detected; override with `LOCALVAULT_SHELL`). With `cmd.exe` only a single quoted string is accepted. Output from programs that write non-UTF-8 (for example some PowerShell output) may not be masked.
 - No key rotation or passphrase change in v1.
+- A vault written by a newer localvault is refused, not modified.
+- Linux needs a running Secret Service (GNOME Keyring, KWallet); headless servers and containers without one are not supported.
 
 ## Data location
 
@@ -111,7 +114,7 @@ This is the same promise as tools like 1Password's `op run`. If you need to defe
 ```sh
 git clone https://github.com/Naveen1422github/localvault.git && cd localvault
 npm install
-npm test            # vitest (Node 22.3+)
+npm test            # vitest (Node 22+)
 npm run build       # tsc + copies the UI page into dist/
 ```
 

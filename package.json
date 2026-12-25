@@ -1,7 +1,20 @@
 {
   "name": "localvault",
   "version": "0.1.0",
-  "description": "Local single-user encrypted secrets vault with CLI, MCP server and local UI",
+  "description": "Local encrypted secrets vault for AI coding agents: they use your secrets without being shown them. CLI, MCP server and local UI.",
+  "author": "Naveen Prajapati",
+  "keywords": [
+    "secrets",
+    "vault",
+    "mcp",
+    "ai-agents",
+    "claude-code",
+    "cli",
+    "encryption",
+    "env",
+    "dotenv",
+    "local-first"
+  ],
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -27,7 +40,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-ui.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/node": "^22",

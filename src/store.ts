@@ -16,6 +16,9 @@ export interface VaultFile {
   data: Sealed;
 }
 
+const FILE_VERSION = 1; // vault.enc envelope
+const DATA_VERSION = 1; // VaultData inside it
+
 const LOCK_RETRY_MS = 50;
 const LOCK_TIMEOUT_MS = 5000;
 const LOCK_STALE_MS = 30_000;
@@ -36,14 +39,38 @@ export async function hasPassphraseSlot(ctx: VaultContext): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const badFile = () => new VaultError('bad_file', 'vault.enc is not a valid localvault file');
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Parse errors are replaced: a SyntaxError quotes its input, which may be decrypted data. */
+function parseObject(text: string): Record<string, unknown> {
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { throw badFile(); }
+  if (!isObject(v)) throw badFile();
+  return v;
+}
+
+function checkVersion(v: unknown, supported: number): void {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw badFile();
+  if (v > supported) {
+    throw new VaultError('newer_format', 'This vault was written by a newer localvault. Upgrade: npm i -g localvault@latest');
+  }
+}
+
 async function readFile(ctx: VaultContext): Promise<VaultFile> {
-  return JSON.parse(await fs.readFile(vaultPath(ctx), 'utf8')) as VaultFile;
+  const file = parseObject(await fs.readFile(vaultPath(ctx), 'utf8'));
+  if (file.format !== 'localvault') throw badFile();
+  checkVersion(file.version, FILE_VERSION); // before the shape: a newer format may differ
+  if (!isObject(file.slots) || !isObject(file.slots.recovery) || !isObject(file.data)) throw badFile();
+  return file as unknown as VaultFile;
 }
 
 async function writeFileAtomic(ctx: VaultContext, file: VaultFile): Promise<void> {
   const target = vaultPath(ctx);
   const tmp = target + '.tmp';
-  const fh = await fs.open(tmp, 'w');
+  await fs.rm(tmp, { force: true }); // mode only applies when the file is created
+  const fh = await fs.open(tmp, 'w', 0o600);
   try {
     await fh.writeFile(JSON.stringify(file, null, 2));
     await fh.sync();
@@ -126,7 +153,9 @@ async function getDataKey(ctx: VaultContext, file: VaultFile): Promise<Buffer> {
 }
 
 function decryptData(key: Buffer, file: VaultFile): VaultData {
-  return JSON.parse(open(key, file.data).toString('utf8')) as VaultData;
+  const data = parseObject(open(key, file.data).toString('utf8'));
+  checkVersion(data.version, DATA_VERSION);
+  return data as unknown as VaultData;
 }
 
 export async function initVault(ctx: VaultContext): Promise<{ recoveryCode: string }> {

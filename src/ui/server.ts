@@ -34,7 +34,7 @@ function statusFor(e: VaultError): number {
     case 'not_found': return 404;
     case 'exists': case 'has_children': case 'cycle': return 409;
     case 'forbidden': return 403;
-    case 'no_key': case 'locked': return 503;
+    case 'no_key': case 'locked': case 'newer_format': case 'bad_file': return 503;
     default: return 400;
   }
 }

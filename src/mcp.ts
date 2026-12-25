@@ -8,6 +8,7 @@ import {
 import type { VaultContext } from './paths.js';
 import { runCommand } from './runner.js';
 import { notifyPending } from './ui/notify.js';
+import { VERSION } from './version.js';
 
 const ACTOR = 'agent' as const;
 
@@ -30,7 +31,7 @@ async function guard(f: () => Promise<unknown>): Promise<ToolResult> {
 }
 
 export function createMcpServer(ctx: VaultContext): McpServer {
-  const server = new McpServer({ name: 'localvault', version: '0.1.0' });
+  const server = new McpServer({ name: 'localvault', version: VERSION });
   const project = z.string().describe('project name');
   const env = z.string().describe('environment name');
 
