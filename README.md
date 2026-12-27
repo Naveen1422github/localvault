@@ -101,6 +101,7 @@ This is the same promise as tools like 1Password's `op run`. If you need to defe
 - Masking catches raw, URL-encoded and base64 forms only. A value reformatted by the command is not caught.
 - Single user, single machine. No sync, sharing, audit log, rotation or version history.
 - Windows: `run` needs Git for Windows installed (auto-detected; override with `LOCALVAULT_SHELL`). With `cmd.exe` only a single quoted string is accepted. Output from programs that write non-UTF-8 (for example some PowerShell output) may not be masked.
+- Windows: when `run` times out it stops the whole process tree, but a program whose parent process has already exited may keep running.
 - No key rotation or passphrase change in v1.
 - A vault written by a newer localvault is refused, not modified.
 - Linux needs a running Secret Service (GNOME Keyring, KWallet); headless servers and containers without one are not supported.

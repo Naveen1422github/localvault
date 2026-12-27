@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { Masker } from './mask.js';
@@ -25,7 +26,7 @@ export interface RunResult {
 
 const OUTPUT_CAP = 200 * 1024;
 const TRUNCATED_MARK = '\n[output truncated]';
-const KILL_GRACE_MS = 2000;
+const KILL_GRACE_MS = 5000;
 const isWin = process.platform === 'win32';
 
 type Which = (name: string) => string[];
@@ -99,12 +100,34 @@ export function quoteForShell(args: string[], shell: { file: string }): string {
 }
 
 // MSYS children of Git Bash are not linked to bash.exe by Windows parentage, so
-// taskkill /T misses them. Walk the MSYS process table (ps) from bash's WINPID instead.
-const MSYS_KILL =
-  `ps | awk -v w="$1" 'NR>1{p[$1]=$2; if($4==w)r=$1} ` +
-  `END{for(i in p){x=i; while((x in p)&&x!=r)x=p[x]; if(x==r)print i}}' | xargs -r kill -9 2>/dev/null; true`;
+// taskkill /T from here misses them. Walk the MSYS process table (ps) instead.
+// Git\bin\bash.exe is only a launcher for usr\bin\bash.exe, so child.pid ($1) is not
+// in ps: the run's processes are also found by the LOCALVAULT_RUN_ID ($2) they
+// inherit. ps does not list the children of native programs (npm's node -> cmd ->
+// node), so taskkill /T runs on each match first, while those parent links are
+// intact; kill -9 then gets the MSYS processes. The script's own processes are
+// skipped. PATH and $SYSTEMROOT are used because neither may be on the caller's PATH.
+const MSYS_KILL = `
+PATH=/usr/bin:$PATH
+tagged=$(grep -lsaF "LOCALVAULT_RUN_ID=$2" /proc/[0-9]*/environ | cut -d/ -f3 | tr '\\n' ' ')
+matched=$(ps | awk -v w="$1" -v tagged="$tagged" -v self="$$" '
+  BEGIN { n = split(tagged, a, " "); for (i = 1; i <= n; i++) root[a[i]] = 1 }
+  NR > 1 { sub(/^[A-Z]/, ""); parent[$1] = $2; win[$1] = $4; if ($4 == w) root[$1] = 1 }
+  END {
+    for (pid in parent) {
+      x = pid
+      while ((x in parent) && !(x in root) && x != self) x = parent[x]
+      if (x != self && (x in root) && pid + 0 > 0) print pid, win[pid]
+    }
+  }')
+[ -n "$matched" ] || exit 0
+flags=$(echo "$matched" | awk '$2 + 0 > 0 { printf " /PID %d", $2 }')
+[ -z "$flags" ] || MSYS_NO_PATHCONV=1 "$SYSTEMROOT/System32/taskkill.exe" /T /F $flags >/dev/null 2>&1
+echo "$matched" | awk '{ print $1 }' | xargs -r kill -9 2>/dev/null
+true
+`;
 
-function killTree(pid: number | undefined, shellFile: string): void {
+function killTree(pid: number | undefined, shellFile: string, runId: string): void {
   if (pid === undefined) return;
   try {
     if (!isWin) {
@@ -114,7 +137,7 @@ function killTree(pid: number | undefined, shellFile: string): void {
     const taskkill = () =>
       spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
     if (/bash/i.test(shellFile)) {
-      spawn(shellFile, ['-c', MSYS_KILL, 'lv-kill', String(pid)], { stdio: 'ignore', windowsHide: true })
+      spawn(shellFile, ['-c', MSYS_KILL, 'lv-kill', String(pid), runId], { stdio: 'ignore', windowsHide: true })
         .on('error', taskkill)
         .on('close', taskkill);
     } else {
@@ -170,6 +193,9 @@ export function runCommand(o: RunOptions): Promise<RunResult> {
   const childEnv: Record<string, string | undefined> = { ...process.env, ...o.env };
   delete childEnv.LOCALVAULT_PASSPHRASE;
   delete childEnv.LOCALVAULT_TEST_KEY;
+  // Tags this run's process tree for the Windows kill script.
+  const runId = randomBytes(8).toString('hex');
+  if (isWin) childEnv.LOCALVAULT_RUN_ID = runId;
 
   return new Promise<RunResult>((resolve, reject) => {
     const child = spawn(shell.file, shell.args(o.command), {
@@ -219,7 +245,7 @@ export function runCommand(o: RunOptions): Promise<RunResult> {
 
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child.pid, shell.file);
+      killTree(child.pid, shell.file, runId);
       graceTimer = setTimeout(() => finish(null), o.killGraceMs ?? KILL_GRACE_MS);
     }, timeoutSec * 1000);
   });

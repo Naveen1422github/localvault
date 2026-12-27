@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pickShell, runCommand } from '../src/runner.js';
@@ -89,21 +89,110 @@ describe('runCommand', () => {
   });
 });
 
-describe('runCommand cleanup', () => {
-  t('kills grandchildren on timeout (no orphan left running)', async () => {
-    const marker = `lvtest-${Math.random().toString(36).slice(2)}`;
-    const alive = () => spawnSync(pickShell().file, ['-c', `ps -ef 2>/dev/null | grep -c "[s]leep 31 # ${marker}"`], { encoding: 'utf8' }).stdout.trim();
-    const r = await runCommand({ command: `sleep 31 # ${marker}\necho x`, env: {}, hidden: {}, timeoutSec: 1 });
-    expect(r.timedOut).toBe(true);
-    await new Promise((res) => setTimeout(res, 1000));
-    expect(alive()).toBe('0');
-  }, 20_000);
+// On Windows, cover both <Git>\bin\bash.exe (a launcher) and <Git>\usr\bin\bash.exe (MSYS bash itself).
+const gitRoot = process.platform === 'win32'
+  ? /^(.*?)[\\/](?:usr[\\/])?bin[\\/]bash\.exe$/i.exec(pickShell().file)?.[1]
+  : undefined;
+const shells: (string | undefined)[] = gitRoot
+  ? [join(gitRoot, 'bin', 'bash.exe'), join(gitRoot, 'usr', 'bin', 'bash.exe')].filter((p) => existsSync(p))
+  : [undefined]; // default shell
 
-  t('resolves via close (not the grace path) when the tree is killed', async () => {
-    const start = Date.now();
-    await runCommand({ command: 'sleep 31; echo x', env: {}, hidden: {}, timeoutSec: 1, killGraceMs: 15_000 });
-    expect(Date.now() - start).toBeLessThan(10_000);
-  }, 20_000);
+/** Run fn with LOCALVAULT_SHELL set to the given shell, then restore it. */
+async function withShell(shell: string | undefined, fn: (file: string) => Promise<void>): Promise<void> {
+  const saved = process.env.LOCALVAULT_SHELL;
+  if (shell) process.env.LOCALVAULT_SHELL = shell;
+  try {
+    await fn(pickShell().file);
+  } finally {
+    if (saved === undefined) delete process.env.LOCALVAULT_SHELL;
+    else process.env.LOCALVAULT_SHELL = saved;
+  }
+}
+
+// usr\bin\bash.exe started outside Git Bash does not have /usr/bin (sleep) on PATH.
+const WITH_TOOLS = 'export PATH="/usr/bin:$PATH"; ';
+
+// node -> shell (cmd.exe on Windows) -> node, as `npm run` does; the inner one prints its pid and
+// stays up. A direct node child would die with its parent on Windows and prove nothing.
+const NATIVE_TREE = `
+const { spawn } = require('node:child_process');
+if (process.argv[2] === 'inner') {
+  console.log(process.pid);
+  setTimeout(() => {}, 60000);
+} else {
+  const cmd = '"' + process.execPath + '" "' + __filename + '" inner';
+  spawn(cmd, { stdio: 'inherit', shell: true });
+}
+`;
+
+describe('runCommand cleanup', () => {
+  for (const shell of shells) {
+    const label = shell ?? 'default shell';
+
+    t(`kills grandchildren on timeout (no orphan left running) [${label}]`, () => withShell(shell, async (file) => {
+      const start = Date.now();
+      const r = await runCommand({
+        command: WITH_TOOLS + 'sleep 31 & echo $!; wait', env: {}, hidden: {}, timeoutSec: 3, killGraceMs: 15_000,
+      });
+      const elapsed = Date.now() - start;
+      const pid = r.stdout.trim();
+      expect(r.timedOut).toBe(true);
+      expect(pid).toMatch(/^\d+$/);
+      const alive = () => spawnSync(file, ['-c', `kill -0 ${pid}`], { windowsHide: true }).status;
+      const deadline = Date.now() + 3000;
+      let status = alive();
+      while (status === 0 && Date.now() < deadline) {
+        await new Promise((res) => setTimeout(res, 200));
+        status = alive();
+      }
+      expect(status, `sleep (pid ${pid}) still alive`).toBeTypeOf('number');
+      expect(status, `sleep (pid ${pid}) still alive`).not.toBe(0);
+      expect(elapsed).toBeLessThan(10_000);
+    }), 30_000);
+
+    t(`resolves via close (not the grace path) when the tree is killed [${label}]`, () => withShell(shell, async () => {
+      const start = Date.now();
+      const r = await runCommand({
+        command: WITH_TOOLS + 'sleep 31; echo x', env: {}, hidden: {}, timeoutSec: 1, killGraceMs: 15_000,
+      });
+      expect(r.timedOut).toBe(true);
+      expect(Date.now() - start).toBeLessThan(10_000);
+    }), 30_000);
+
+    t(`kills a native process tree on timeout [${label}]`, () => withShell(shell, async (file) => {
+      const dir = mkdtempSync(join(tmpdir(), 'lv-tree-'));
+      let pid = 0;
+      const alive = () => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch (e) {
+          expect((e as NodeJS.ErrnoException).code).toBe('ESRCH');
+          return false;
+        }
+      };
+      try {
+        const script = join(dir, 'tree.cjs');
+        writeFileSync(script, NATIVE_TREE);
+        const command = quoteForShell([process.execPath, script].map((p) => p.replace(/\\/g, '/')), { file }) + '; echo x';
+        const start = Date.now();
+        const r = await runCommand({ command, env: {}, hidden: {}, timeoutSec: 3, killGraceMs: 15_000 });
+        const elapsed = Date.now() - start;
+        expect(r.timedOut).toBe(true);
+        expect(r.stdout.trim()).toMatch(/^\d+$/);
+        pid = Number(r.stdout.trim());
+        const deadline = Date.now() + 3000;
+        while (alive() && Date.now() < deadline) await new Promise((res) => setTimeout(res, 200));
+        expect(alive(), `inner node (pid ${pid}) still alive`).toBe(false);
+        expect(elapsed).toBeLessThan(12_000);
+      } finally {
+        if (pid > 0) {
+          try { process.kill(pid, 'SIGKILL'); } catch { /* already dead */ }
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }), 40_000);
+  }
 
   t('delivers nothing to callbacks after resolve', async () => {
     let after = false;
