@@ -1,6 +1,9 @@
 {
-  "name": "localvault",
+  "name": "@naveenprajapati/localvault",
   "version": "0.1.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Local encrypted secrets vault for AI coding agents: they use your secrets without being shown them. CLI, MCP server and local UI.",
   "author": "Naveen Prajapati",
   "keywords": [

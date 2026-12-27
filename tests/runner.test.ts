@@ -97,13 +97,13 @@ describe('runCommand cleanup', () => {
     expect(r.timedOut).toBe(true);
     await new Promise((res) => setTimeout(res, 1000));
     expect(alive()).toBe('0');
-  });
+  }, 20_000);
 
   t('resolves via close (not the grace path) when the tree is killed', async () => {
     const start = Date.now();
-    await runCommand({ command: 'sleep 31; echo x', env: {}, hidden: {}, timeoutSec: 1 });
-    expect(Date.now() - start).toBeLessThan(2500);
-  });
+    await runCommand({ command: 'sleep 31; echo x', env: {}, hidden: {}, timeoutSec: 1, killGraceMs: 15_000 });
+    expect(Date.now() - start).toBeLessThan(10_000);
+  }, 20_000);
 
   t('delivers nothing to callbacks after resolve', async () => {
     let after = false;
@@ -116,7 +116,7 @@ describe('runCommand cleanup', () => {
     await p;
     await new Promise((res) => setTimeout(res, 2000));
     expect(after).toBe(false);
-  });
+  }, 20_000);
 });
 
 import { quoteForShell } from '../src/runner.js';

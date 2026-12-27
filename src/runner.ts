@@ -9,6 +9,8 @@ export interface RunOptions {
   hidden: Record<string, string>;
   cwd?: string;
   timeoutSec?: number;
+  /** Test seam: how long to wait for close after a kill (default KILL_GRACE_MS). Not exposed in CLI or MCP. */
+  killGraceMs?: number;
   onStdout?: (s: string) => void;
   onStderr?: (s: string) => void;
 }
@@ -218,7 +220,7 @@ export function runCommand(o: RunOptions): Promise<RunResult> {
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid, shell.file);
-      graceTimer = setTimeout(() => finish(null), KILL_GRACE_MS);
+      graceTimer = setTimeout(() => finish(null), o.killGraceMs ?? KILL_GRACE_MS);
     }, timeoutSec * 1000);
   });
 }

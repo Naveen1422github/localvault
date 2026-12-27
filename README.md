@@ -9,7 +9,7 @@ The agent lists entries by name, runs commands with them injected as environment
 Requires Node.js 22 or newer. On Linux, a Secret Service (GNOME Keyring or KWallet) must be running; headless servers and containers without one are not supported. localvault is used daily on Windows; macOS and Linux are covered by CI.
 
 ```sh
-npm i -g localvault          # gives you `localvault` and `lv`
+npm i -g @naveenprajapati/localvault   # gives you `localvault` and `lv`
 lv init                      # creates the vault, prints a RECOVERY CODE. Save it now.
 lv project create myapp
 lv env create -p myapp dev

@@ -54,7 +54,7 @@ function parseObject(text: string): Record<string, unknown> {
 function checkVersion(v: unknown, supported: number): void {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw badFile();
   if (v > supported) {
-    throw new VaultError('newer_format', 'This vault was written by a newer localvault. Upgrade: npm i -g localvault@latest');
+    throw new VaultError('newer_format', 'This vault was written by a newer localvault. Upgrade: npm i -g @naveenprajapati/localvault@latest');
   }
 }
 

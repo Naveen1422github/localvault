@@ -47,6 +47,6 @@ jobs:
         shell: bash
         run: |
           npm pack
-          npm i -g ./localvault-*.tgz
+          npm i -g ./*localvault-*.tgz
           test "$(lv --version)" = "$(node -p "require('./package.json').version")"
           localvault --help > /dev/null
